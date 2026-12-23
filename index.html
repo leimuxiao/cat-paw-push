@@ -1079,6 +1079,8 @@
       maxCombo: 0,
       comboTimer: 0,
       fever: false,
+      feverTimer: 0,
+      spawnCooldown: 0,
       pushedTotal: 0,
       commonDropsSinceRare: 0,
       firstRunBonusDone: false,
@@ -1249,12 +1251,12 @@
 
     function spawnFloatingText(x, y, text, style = 'normal') {
       if (floatingTexts.length >= 4) floatingTexts.shift();
-      let tx = Math.max(72, Math.min(vw - 72, x));
-      let ty = Math.max(195, Math.min(vh - 150, y));
+      let tx = Math.max(96, Math.min(vw - 96, x));
+      let ty = Math.max(215, Math.min(vh - 155, y));
       for (let i = 0; i < floatingTexts.length; i++) {
-        if (Math.abs(floatingTexts[i].y - ty) < 28 && Math.abs(floatingTexts[i].x - tx) < 110) ty -= 32;
+        if (Math.abs(floatingTexts[i].y - ty) < 28 && Math.abs(floatingTexts[i].x - tx) < 115) ty -= 32;
       }
-      floatingTexts.push({ x: tx, y: Math.max(185, ty), vy: -76, text, style, life: 0.72, maxLife: 0.72, scale: 0.55 });
+      floatingTexts.push({ x: tx, y: Math.max(200, ty), vy: -74, text, style, life: 0.7, maxLife: 0.7, scale: 0.55 });
     }
 
     /* =========================================================================
@@ -1373,20 +1375,21 @@
       if (game.combo > game.maxCombo) game.maxCombo = game.combo;
       game.comboTimer = CONFIG.COMBO_TIMEOUT;
 
-      const justEnteredFever = !game.fever && game.combo >= CONFIG.FEVER_THRESHOLD;
+      const justEnteredFever = !game.fever && game.combo >= CONFIG.FEVER_THRESHOLD && game.combo % CONFIG.FEVER_THRESHOLD === 0;
       if (justEnteredFever) {
         game.fever = true;
+        game.feverTimer = 5.0;
         feverAura.classList.remove('watch');
         feverAura.classList.add('active');
         catFace.mood = 'fever';
-        catFace.moodTimer = 3.0;
+        catFace.moodTimer = 5.0;
         grantAchievement('zoomies_fever');
         audio.playMeow('smug');
         audio.playCelebration('legendary');
         haptic('big');
         game.fullscreenFlashColor = '246, 221, 160';
         game.fullscreenFlash = 0.4;
-        showIsland('狂暴拆家模式 · 2×得分且无视铲屎官！', 'gold', 2400);
+        showIsland('狂暴拆家 5 秒 · 2×得分且无视铲屎官！', 'gold', 2400);
         updateOwnerPill();
         logEvent('fever_enter', { combo: game.combo });
       } else {
@@ -1782,7 +1785,7 @@
       game.timeLeft = CONFIG.ROUND_DURATION; game.elapsed = 0;
       game.overtimeUsed = false; game.inOvertime = false;
       game.score = 0; game.displayScore = 0; game.combo = 0; game.maxCombo = 0; game.comboTimer = 0;
-      game.fever = false; game.pushedTotal = 0; game.commonDropsSinceRare = 0; game.firstRunBonusDone = false;
+      game.fever = false; game.feverTimer = 0; game.spawnCooldown = 0; game.pushedTotal = 0; game.commonDropsSinceRare = 0; game.firstRunBonusDone = false;
       game.chainCooldown = 0; game.greedyOffered = false; game.riskActive = false; game.caughtCount = 0;
       game.adaptiveEase = 0; game.shakeMag = 0; game.fullscreenFlash = 0; game.lastHeartbeatSec = 6;
       game.runUnlockedIds = []; game.runAchievements = []; game.runSawDaily = false; game.runSawHidden = false;
@@ -1790,11 +1793,11 @@
       game.ghostTarget = challengeScore > 0 ? challengeScore : saveData.bestScore;
       game.ghostSurpassed = false; game.firstDragDone = false; game.eventsLog.length = 0;
 
-      owner.state = 'away'; owner.timer = 4.6; owner.peekY = 0; owner.scoldTimer = 0; owner.stealthSuccesses = 0;
+      owner.state = 'away'; owner.timer = 2.6; owner.peekY = 0; owner.scoldTimer = 0; owner.stealthSuccesses = 0;
       catFace.mood = 'mischief'; catFace.moodTimer = 0; catFace.earFold = 0;
 
-      paw.x = paw.tx = table.x + table.w * 0.5;
-      paw.y = paw.ty = table.y + table.h * 0.72;
+      paw.x = paw.tx = table.x + table.w * 0.72;
+      paw.y = paw.ty = table.y + table.h + 10;
       paw.vx = paw.vy = 0; paw.active = false; paw.tuckAnim = 0;
 
       particles.length = 0; floatingTexts.length = 0;
@@ -1880,6 +1883,20 @@
             audio.playHeartbeat(ceilSec); haptic('light');
             timerPill.classList.remove('pulse'); void timerPill.offsetWidth; timerPill.classList.add('pulse');
             setTimeout(() => timerPill.classList.remove('pulse'), 180);
+          }
+        }
+
+        // Timed 5.0s Fever Zoomies Burst so Owner gets dramatic return peeks!
+        if (game.fever) {
+          game.feverTimer -= dt;
+          if (game.feverTimer <= 0) {
+            game.fever = false;
+            feverAura.classList.remove('active');
+            comboInline.classList.remove('fever');
+            owner.state = 'warn'; owner.timer = 0.75;
+            audio.playOwnerWarn();
+            updateOwnerPill(); updateComboUI(); updateDockUI();
+            logEvent('fever_end');
           }
         }
 
@@ -1973,9 +1990,9 @@
       if (catFace.blinkTimer <= 0) { catFace.blinking = 0.14; catFace.blinkTimer = 2.4 + Math.random() * 2.5; }
       if (catFace.blinking > 0) catFace.blinking = Math.max(0, catFace.blinking - dt);
 
-      // Cat paw spring follow & tuck-away when idle during watch
-      const restX = table.x + table.w * 0.5;
-      const restY = table.y + table.h + 18;
+      // Cat paw rests cleanly on the right so the peeking cat face in center stays 100% visible!
+      const restX = table.x + table.w * 0.72;
+      const restY = table.y + table.h + 12;
       const goalX = paw.active ? paw.tx : restX;
       const goalY = paw.active ? paw.ty : restY;
       const prevX = paw.x, prevY = paw.y;
@@ -2061,9 +2078,13 @@
         }
       }
 
-      // Keep table invitingly stocked (faster replenish in last 10s!)
-      const desired = game.elapsed >= 20 ? CONFIG.MAX_TABLE_ITEMS : 7;
-      while (tableItems.length < desired) spawnTableItem();
+      // Keep table invitingly stocked at a crisp, readable pace (never instant fountain spam)
+      const desired = game.elapsed >= 20 ? 8 : 6;
+      if (game.spawnCooldown > 0) game.spawnCooldown = Math.max(0, game.spawnCooldown - dt);
+      if (tableItems.length < desired && game.spawnCooldown <= 0) {
+        spawnTableItem();
+        game.spawnCooldown = tableItems.length <= 2 ? 0.14 : 0.34;
+      }
 
       // Update falling items, particles, texts
       for (let i = fallingItems.length - 1; i >= 0; i--) {
@@ -2288,8 +2309,8 @@
     }
 
     function drawCatPaw() {
-      const baseX = vw * 0.5 + (paw.x - vw * 0.5) * 0.35;
-      const baseY = vh + 40;
+      const baseX = vw * 0.5 + 48 + (paw.x - vw * 0.5) * 0.25;
+      const baseY = vh + 44;
       const dx = paw.x - baseX;
       const dy = paw.y - baseY;
       const ang = Math.atan2(dy, dx);
